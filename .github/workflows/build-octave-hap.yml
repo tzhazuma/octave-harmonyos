@@ -210,7 +210,7 @@ jobs:
                 --notes-file "$RUNNER_TEMP/hap-notes.md"
             fi
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber \
-              octave-11.3.0-openharmony-arm64.hap SHA256SUMS.txt
+              "dist/octave-11.3.0-openharmony-arm64.hap" "dist/SHA256SUMS.txt"
           fi
 
       - name: Upload HAP + logs artifact
