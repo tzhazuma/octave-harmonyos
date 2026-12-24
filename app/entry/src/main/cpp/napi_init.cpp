@@ -35,8 +35,6 @@
 
 using octave::cli_application;
 using octave::interpreter;
-using octave::octave_value;
-using octave::octave_value_list;
 
 static cli_application *g_app = nullptr;
 static interpreter *g_interp = nullptr;
@@ -131,7 +129,7 @@ static std::string do_eval(const std::string &code) {
           kind = "matrix";
           is_complex = true;
           try {
-            CMatrix cm = v.complex_matrix_value();
+            ComplexMatrix cm = v.complex_matrix_value();
             rows = cm.rows();
             cols = cm.columns();
             const long total = rows * cols;
@@ -250,7 +248,7 @@ static std::string do_eval(const std::string &code) {
   return js;
 }
 
-static napi_value ArgString(napi_env env, napi_value v) {
+static std::string ArgString(napi_env env, napi_value v) {
   size_t len = 0;
   if (napi_get_value_string_utf8(env, v, nullptr, 0, &len) != napi_ok) {
     return std::string();
