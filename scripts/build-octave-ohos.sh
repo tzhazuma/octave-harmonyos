@@ -99,8 +99,11 @@ fetch_first "pcre2-10.44.tar.gz" \
   "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz" || fail "pcre2 download"
 fetch_first "fast_float-6.1.6.tar.gz" \
   "https://github.com/fastfloat/fast_float/archive/refs/tags/v6.1.6.tar.gz" || fail "fast_float download"
+fetch_first "lapack-3.12.0.tar.gz" \
+  "https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.0.tar.gz" \
+  "https://www.netlib.org/lapack/lapack-3.12.0.tgz" || fail "lapack download"
 
-for f in "octave-${OCTVER}.tar.gz" fftw-3.3.10.tar.gz zlib-1.3.1.tar.gz pcre2-10.44.tar.gz fast_float-6.1.6.tar.gz; do
+for f in "octave-${OCTVER}.tar.gz" fftw-3.3.10.tar.gz zlib-1.3.1.tar.gz pcre2-10.44.tar.gz fast_float-6.1.6.tar.gz lapack-3.12.0.tar.gz; do
   d="${f%.tar.gz}"
   if [ ! -d "$SRC/$d" ]; then
     echo "[untar] $f"
@@ -178,6 +181,38 @@ if [ ! -f "$PREFIX/lib/libfftw3f.a" ]; then
 fi
 ls -la "$PREFIX/lib/libfftw3.a" "$PREFIX/lib/libfftw3f.a" || fail "fftw missing"
 
+# ---------------------------------------------------------------------------
+# The flang-ohos-musl-v1 OpenBLAS archive only carries OpenBLAS' own C LAPACK
+# subset (getrf/getrs/potrf/trtri/trtrs/...); it has no eigen/svd/qr routines
+# (cheev, dgeev, dgesvd, dgeqp3, ...).  Build the reference LAPACK 3.12.0
+# Fortran sources with Flang 21 for OHOS and link it ahead of OpenBLAS.
+step deps "reference LAPACK 3.12.0 (Flang cross, -fPIC)"
+if [ ! -f "$PREFIX/lib/liblapack_ohos.a" ]; then
+  LAPACK_SRC="$SRC/lapack-3.12.0/SRC"
+  LAPACK_OBJ="$WORK/lapack-obj"
+  rm -rf "$LAPACK_OBJ"; mkdir -p "$LAPACK_OBJ"
+  : > "$LOGS/lapack-make.log"; : > "$LAPACK_OBJ/failed.txt"
+  compile_lapack_one() {
+    local f="$1"
+    "$ROOT/scripts/ohos-f77" -O2 -fPIC -c "$LAPACK_SRC/$f" -o "$LAPACK_OBJ/${f%.f}.o" > "$LAPACK_OBJ/${f%.f}.log" 2>&1 \
+      || echo "$f" >> "$LAPACK_OBJ/failed.txt"
+  }
+  export -f compile_lapack_one
+  export ROOT LAPACK_SRC LAPACK_OBJ
+  ls "$LAPACK_SRC"/*.f | xargs -P "$NJ" -I{} bash -c 'compile_lapack_one "$(basename "$1")"' _ {} || true
+  NFILES=$(ls "$LAPACK_SRC"/*.f | wc -l)
+  NOBJ=$(ls "$LAPACK_OBJ"/*.o 2>/dev/null | wc -l)
+  echo "lapack: compiled $NOBJ / $NFILES objects"
+  if [ -s "$LAPACK_OBJ/failed.txt" ]; then
+    echo "FAILED LAPACK files:"; head -20 "$LAPACK_OBJ/failed.txt"
+    f1=$(head -1 "$LAPACK_OBJ/failed.txt"); echo "--- ${f1%.f}.log"; tail -30 "$LAPACK_OBJ/${f1%.f}.log"
+    fail "lapack compilation failed ($(wc -l < "$LAPACK_OBJ/failed.txt") files)"
+  fi
+  [ "$NOBJ" -ge "$NFILES" ] || fail "lapack objects incomplete ($NOBJ/$NFILES)"
+  "$AR" rcs "$PREFIX/lib/liblapack_ohos.a" "$LAPACK_OBJ"/*.o || fail "ar lapack"
+fi
+ls -la "$PREFIX/lib/liblapack_ohos.a" || fail "liblapack_ohos.a missing"
+
 step deps "fast_float + openblas/flang-rt prefix"
 mkdir -p "$PREFIX/include"
 if [ ! -d "$PREFIX/include/fast_float" ]; then
@@ -238,7 +273,7 @@ export LIBS="-lflang_rt.runtime"
     --disable-gui --without-qt --without-x --disable-java --disable-openmp \
     --disable-docs --disable-readline --without-fltk --disable-rapidjson \
     --with-blas="-L$PREFIX/lib -lopenblas_lapack" \
-    --with-lapack="-L$PREFIX/lib -lopenblas_lapack" \
+    --with-lapack="$PREFIX/lib/liblapack_ohos.a -L$PREFIX/lib -lopenblas_lapack" \
     --with-z="$PREFIX/lib/libz.a" \
     --with-pcre2="$PREFIX/lib/libpcre2-8.a" \
     --with-fftw3="$PREFIX/lib/libfftw3.a" \
