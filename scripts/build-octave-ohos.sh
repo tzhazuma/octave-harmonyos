@@ -32,7 +32,12 @@ export LD="$OHOS_LLVM/ld.lld"
 
 FLANG_SEARCH="${FLANG_DIR:-${RUNNER_TEMP:-/tmp}/llvm}"
 if [ -z "${OHOS_FLANG:-}" ]; then
-  OHOS_FLANG="$(find "$FLANG_SEARCH" -maxdepth 3 -type f -name flang 2>/dev/null | head -1)"
+  if [ -x "$FLANG_SEARCH/bin/flang" ]; then
+    OHOS_FLANG="$FLANG_SEARCH/bin/flang"
+  else
+    # LLVM release tarballs ship flang as a symlink; -type f would miss it
+    OHOS_FLANG="$(find "$FLANG_SEARCH" -maxdepth 4 \( -type f -o -type l \) -name 'flang' 2>/dev/null | head -1)"
+  fi
 fi
 export OHOS_FLANG
 export OHOS_FORT_LIB="${OHOS_FORT_LIB:-${RUNNER_TEMP:-/tmp}/flang/lib}"

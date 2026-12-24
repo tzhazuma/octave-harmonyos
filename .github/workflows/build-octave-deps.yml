@@ -93,6 +93,7 @@ jobs:
             rm -f "$TAR"
           fi
           echo "FLANG_DIR=$RUNNER_TEMP/llvm" >> "$GITHUB_ENV"
+          ls -la "$RUNNER_TEMP/llvm/bin/flang"* | head -4
           "$RUNNER_TEMP/llvm/bin/flang" --version | head -2
           df -h / | tail -1
 
