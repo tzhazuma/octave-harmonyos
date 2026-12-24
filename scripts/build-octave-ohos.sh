@@ -204,7 +204,9 @@ export CPPFLAGS="-I$PREFIX/include"
 export LDFLAGS="-L$PREFIX/lib -Wl,--allow-multiple-definition -Wl,--allow-shlib-undefined"
 export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH=""
-unset LIBS
+# static OpenBLAS/LAPACK was built with Flang: every configure link probe that
+# touches it (BLAS/LAPACK checks) needs the Flang runtime at the end of the line.
+export LIBS="-lflang_rt.runtime"
 
 (
   cd "$OCTSRC" || exit 1
