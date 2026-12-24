@@ -116,6 +116,7 @@ jobs:
         env:
           SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
         run: |
+          set +e
           set -uo pipefail
           BIN="$SDK_DIR/12/native/llvm/bin"
           PRE="app/entry/src/main/cpp/prebuilt/octave"
