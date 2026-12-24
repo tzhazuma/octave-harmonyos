@@ -183,8 +183,8 @@ jobs:
           echo "== NEEDED closure + Octave symbols =="
           python3 scripts/check_needed.py --readelf "$BIN/llvm-readelf" --nm "$BIN/llvm-nm" \
             --libs-dir dist/extract/libs/arm64-v8a \
-            --require-symbol eval_string --require-symbol dgesv_ --require-symbol interpreter \
-            --require-symbol octave_value \
+            --require-symbol eval_string --require-symbol interpreter --require-symbol octave_value \
+            --require-symbol dgetrf_ --require-symbol dgesvd_ --require-symbol sgemm_ \
             --json dist/needed.json | tee dist/needed.log
           echo "== ELF headers =="
           for so in dist/extract/libs/arm64-v8a/*.so*; do
