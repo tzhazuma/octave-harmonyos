@@ -211,11 +211,11 @@ if [ ! -f "$PREFIX/lib/liblapack_ohos.a" ]; then
   ( ls "$LAPACK_SRC"/*.f "$LAPACK_SRC"/*.f90 "$LAPACK_SRC"/*.F90 2>/dev/null \
       | grep -v -E '/(la_constants\.f90|la_xisnan\.F90)$' ) \
     | xargs -P "$NJ" -I{} bash -c 'compile_lapack_one "$1"' _ {} || true
-  # auxiliary routines that only ship in INSTALL/ (slamch/dlamch/sroundup_lwork)
-  for f in slamch.f dlamch.f sroundup_lwork.f; do
+  # auxiliary routines that only ship in INSTALL/ (slamch/dlamch/sroundup_lwork/droundup_lwork)
+  for f in slamch.f dlamch.f sroundup_lwork.f droundup_lwork.f; do
     compile_lapack_one "$LAPACK_INST/$f"
   done
-  NFILES=$(( $(ls "$LAPACK_SRC"/*.f "$LAPACK_SRC"/*.f90 "$LAPACK_SRC"/*.F90 2>/dev/null | wc -l) + 3 ))
+  NFILES=$(( $(ls "$LAPACK_SRC"/*.f "$LAPACK_SRC"/*.f90 "$LAPACK_SRC"/*.F90 2>/dev/null | wc -l) + 4 ))
   NOBJ=$(ls "$LAPACK_OBJ"/*.o 2>/dev/null | wc -l)
   echo "lapack: compiled $NOBJ / $NFILES objects"
   if [ -s "$LAPACK_OBJ/failed.txt" ]; then
@@ -278,7 +278,13 @@ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
 export PKG_CONFIG_PATH=""
 # static OpenBLAS/LAPACK was built with Flang: every configure link probe that
 # touches it (BLAS/LAPACK checks) needs the Flang runtime at the end of the line.
-export LIBS="-lflang_rt.runtime"
+# liboctave.so also references compiler-rt helpers (__addtf3, __divdc3, ...) from
+# long double / complex arithmetic; the OHOS clang driver does not pull those into
+# shared libraries on its own, so list libclang_rt.builtins.a explicitly.
+BUILTINS_A="$(ls "$OHOS_NATIVE"/llvm/lib/clang/*/lib/aarch64-linux-ohos/libclang_rt.builtins.a 2>/dev/null | head -1)"
+[ -f "$BUILTINS_A" ] || fail "OHOS libclang_rt.builtins.a not found"
+echo "BUILTINS_A=$BUILTINS_A"
+export LIBS="-lflang_rt.runtime $BUILTINS_A"
 
 (
   cd "$OCTSRC" || exit 1
