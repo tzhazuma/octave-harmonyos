@@ -378,7 +378,6 @@ python3 "$ROOT/scripts/audit_so.py" --nm "$NM" \
   ${LIBCXX_SHARED:+--system-lib "$LIBCXX_SHARED"} \
   --json "$WORK/audit_so.json" | tee "$WORK/audit_so.log" | tail -30
 audit_rc=$?
-set -e
 echo "AUDIT_RC=$audit_rc"
 
 # ---------------------------------------------------------------------------
@@ -399,20 +398,21 @@ find "$PKG/opt/octave" -name '*.so*' -type f -exec "$STRIP" --strip-unneeded {} 
   echo "openblas_lapack.a sha256: $(sha256sum "$PREFIX/lib/libopenblas_lapack.a" | cut -d' ' -f1)"
   echo "libflang_rt.runtime.a sha256: $(sha256sum "$PREFIX/lib/libflang_rt.runtime.a" | cut -d' ' -f1)"
   echo "configure log summary:"
-  grep -E "^(BLAS libraries|LAPACK libraries|Fortran compiler|PCRE2|FFTW3|ZLIB)" "$LOGS/octave-cfg.log" | tail -12
+  grep -E "^[[:space:]]*(BLAS libraries|LAPACK libraries|Fortran compiler|PCRE2|FFTW3|ZLIB)" "$LOGS/octave-cfg.log" | tail -12 || true
   echo "NEEDED / SONAME:"
   for s in "$PKG"/opt/octave/lib/octave/${OCTVER}/liboctave.so "$PKG"/opt/octave/lib/octave/${OCTVER}/liboctinterp.so; do
     echo "--- $(basename "$s")"
-    "$READELF" -d "$s" | grep -E "NEEDED|SONAME|RUNPATH|RPATH"
+    "$READELF" -d "$s" | grep -E "NEEDED|SONAME|RUNPATH|RPATH" || true
   done
 } > "$PKG/BUILD-INFO.txt" 2>&1
-cat "$PKG/BUILD-INFO.txt" | head -30
+head -30 "$PKG/BUILD-INFO.txt" || true
 
 DIST="$WORK/dist"; mkdir -p "$DIST"
 TAR="$DIST/octave-ohos-prefix.tar.xz"
-( cd "$WORK/pkg" && tar -cJf "$TAR" octave-ohos ) || fail "tar prefix"
-ls -la "$TAR"
-sha256sum "$TAR" | tee "$DIST/octave-ohos-prefix.tar.xz.sha256"
+# -T0: multi-threaded xz; -3: fast preset (prefix is ~50-70 MB)
+( cd "$WORK/pkg" && tar -I 'xz -T0 -3' -cf "$TAR" octave-ohos ) || fail "tar prefix"
+ls -la "$TAR" || true
+( cd "$DIST" && sha256sum octave-ohos-prefix.tar.xz | tee octave-ohos-prefix.tar.xz.sha256 ) || true
 echo "PREFIX_TARBALL=$TAR"
 echo "BUILD_SCRIPT_DONE rc=${audit_rc:-0}"
 exit ${audit_rc:-0}

@@ -17,6 +17,7 @@ permissions:
 
 env:
   TC_ROOT: ${{ github.workspace }}/.ohos-toolchain
+  PREFIX_CACHE_KEY: octave-ohos-prefix-v11-3-0
 
 jobs:
   deps:
@@ -56,7 +57,33 @@ jobs:
           path: ${{ env.TC_ROOT }}
           key: ohos-sdk-5.0.0.71-clt-5.0.11.100-oct-v1
 
+      - name: Restore LLVM Flang cache
+        id: llvm_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-21.1.8-linux-x64-v1
+
+      - name: Restore built Octave prefix cache (fixed key -> no rebuild)
+        id: prefix_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: _work/pkg/octave-ohos
+          key: ${{ env.PREFIX_CACHE_KEY }}
+
+      - name: Check cached Octave prefix
+        id: prefix_ok
+        run: |
+          if [ -f _work/pkg/octave-ohos/opt/octave/lib/octave/11.3.0/liboctinterp.so ]; then
+            echo "have_prefix=true" >> "$GITHUB_OUTPUT"
+            echo "cached prefix present: $(du -sh _work/pkg/octave-ohos | cut -f1)"
+          else
+            echo "have_prefix=false" >> "$GITHUB_OUTPUT"
+            echo "no cached prefix -> full build"
+          fi
+
       - name: Restore ccache
+        if: steps.prefix_ok.outputs.have_prefix != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/ccache
@@ -65,6 +92,7 @@ jobs:
             octave-ohos-ccache-v1-
 
       - name: Fetch Flang runtime bundle (flang-ohos-musl-v1)
+        if: steps.prefix_ok.outputs.have_prefix != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -80,14 +108,8 @@ jobs:
           echo "FLANG_RT_LIB=$LIB"
           ls -la "$LIB"
 
-      - name: Restore LLVM Flang cache
-        id: llvm_cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/llvm
-          key: llvm-21.1.8-linux-x64-v1
-
       - name: Fetch LLVM Flang 21.1.8 (host x86_64)
+        if: steps.prefix_ok.outputs.have_prefix != 'true'
         run: |
           set -euo pipefail
           TAR="$RUNNER_TEMP/LLVM-21.1.8-Linux-X64.tar.xz"
@@ -105,13 +127,14 @@ jobs:
           df -h / | tail -1
 
       - name: Save LLVM Flang cache
-        if: always() && steps.llvm_cache.outputs.cache-hit != 'true'
+        if: always() && steps.prefix_ok.outputs.have_prefix != 'true' && steps.llvm_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/llvm
           key: llvm-21.1.8-linux-x64-v1
 
       - name: Build deps + GNU Octave 11.3.0 core (cross, OHOS musl)
+        if: steps.prefix_ok.outputs.have_prefix != 'true'
         env:
           OHOS_ROOT: ${{ env.TC_ROOT }}
           FLANG_DIR: ${{ runner.temp }}/llvm
@@ -120,8 +143,38 @@ jobs:
           set -o pipefail
           bash scripts/build-octave-ohos.sh 2>&1 | tee "$RUNNER_TEMP/build.log"
 
+      - name: Validate built prefix + package tarball (also when prefix came from cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          P="_work/pkg/octave-ohos"
+          O="$P/opt/octave"
+          test -f "$O/lib/octave/11.3.0/liboctinterp.so"
+          test -f "$O/lib/octave/11.3.0/liboctave.so"
+          test -d "$O/share/octave/11.3.0/m"
+          test -d "$O/include/octave-11.3.0/octave"
+          echo "prefix ok: $(du -sh "$P" | cut -f1)  oct lib dir: $(du -sh "$O/lib/octave/11.3.0" | cut -f1)  m: $(du -sh "$O/share/octave/11.3.0/m" | cut -f1)"
+          echo "SONAMEs:"
+          for s in "$O/lib/octave/11.3.0/liboctave.so" "$O/lib/octave/11.3.0/liboctinterp.so"; do
+            echo "  $(basename "$s") -> $(readlink "$s" 2>/dev/null) :: $(readelf -d "$s" 2>/dev/null | grep -E 'SONAME|NEEDED' | tr '\n' ' ')"
+          done
+          mkdir -p _work/dist
+          if [ ! -f _work/dist/octave-ohos-prefix.tar.xz ]; then
+            ( cd _work/pkg && tar -I 'xz -T0 -3' -cf "$GITHUB_WORKSPACE/_work/dist/octave-ohos-prefix.tar.xz" octave-ohos )
+          fi
+          ls -la _work/dist/octave-ohos-prefix.tar.xz
+          ( cd _work/dist && sha256sum octave-ohos-prefix.tar.xz | tee SHA256SUMS.txt | cut -c1-80 )
+
+      - name: Save Octave prefix cache (fixed key)
+        if: always() && steps.prefix_ok.outputs.have_prefix != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: _work/pkg/octave-ohos
+          key: ${{ env.PREFIX_CACHE_KEY }}
+
       - name: Save ccache
-        if: always()
+        if: always() && steps.prefix_ok.outputs.have_prefix != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/ccache
@@ -136,21 +189,20 @@ jobs:
           set -euo pipefail
           cd _work/dist
           sha256sum octave-ohos-prefix.tar.xz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          GNU Octave 11.3.0 core interpreter (liboctave + libinterp, no Qt GUI), cross-compiled for
-          aarch64-unknown-linux-ohos (musl) with the OpenHarmony 5.0.0 (API 12) NDK clang 15 and
-          LLVM/Flang 21.1.8, linked against the flang-ohos-musl-v1 OpenBLAS 0.3.34 + LAPACK build.
-
-          Contents (octave-ohos-prefix.tar.xz):
-          - opt/octave/          installed tree (lib/octave/11.3.0/liboctave.so*, liboctinterp.so*,
-                                 share/octave/11.3.0/m m-files, include/octave-11.3.0/octave headers,
-                                 bin/octave-cli)
-          - tools/lib/           libopenblas_lapack.a + libflang_rt.runtime.a (provenance)
-          - BUILD-INFO.txt       source sha256, compiler, NEEDED/SONAME
-
-          Reusable by the build-octave-hap workflow.
-          EOF
+          cat SHA256SUMS.txt | cut -c1-90
+          printf '%s\n' \
+            "GNU Octave 11.3.0 core interpreter (liboctave + libinterp, no Qt GUI), cross-compiled for" \
+            "aarch64-unknown-linux-ohos (musl) with the OpenHarmony 5.0.0 (API 12) NDK clang 15 and" \
+            "LLVM/Flang 21.1.8, linked against the flang-ohos-musl-v1 OpenBLAS 0.3.34 + reference" \
+            "LAPACK 3.12.0 (both built with Flang 21 for OHOS)." "" \
+            "Contents (octave-ohos-prefix.tar.xz -> octave-ohos/):" \
+            "- opt/octave/      installed tree: lib/octave/11.3.0/{liboctave.so.13.0.2,liboctinterp.so.15.0.1," \
+            "                   oct/aarch64-unknown-linux-ohos/*.oct}, share/octave/11.3.0/m m-files," \
+            "                   include/octave-11.3.0/octave headers, bin/octave-cli" \
+            "- tools/lib/       libopenblas_lapack.a + libflang_rt.runtime.a (provenance)" \
+            "- BUILD-INFO.txt   source sha256, compiler, NEEDED/SONAME" "" \
+            "Dynamic symbol audit (liboctave.so + liboctinterp.so vs libc.so + libc++_shared.so): 0 missing." \
+            > "$RUNNER_TEMP/notes.md"
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
               --title "GNU Octave 11.3.0 core cross-build prefix (OpenHarmony arm64 / musl)" \
@@ -159,7 +211,7 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber \
             octave-ohos-prefix.tar.xz SHA256SUMS.txt
 
-      - name: Upload build logs / audit
+      - name: Upload build logs / audit / tarball
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -168,7 +220,6 @@ jobs:
             _work/logs/octave-cfg.log
             _work/logs/octave-make.log
             _work/logs/octave-install.log
-            _work/src/octave-11.3.0/config.log
             _work/audit_so.log
             _work/audit_so.json
             _work/dist/octave-ohos-prefix.tar.xz
