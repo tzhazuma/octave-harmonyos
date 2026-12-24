@@ -11,13 +11,18 @@ include_directories(
 
 add_library(octave_bridge SHARED napi_init.cpp)
 target_compile_options(octave_bridge PRIVATE -O2 -std=gnu++17 -fPIC -Wno-deprecated-declarations)
+# Link the prebuilt Octave core (liboctinterp.so.15 / liboctave.so.13) through
+# link options rather than target_link_libraries: hvigor's ProcessLibs expects
+# path-linked shared libraries to be copied into its CMake output dir, while the
+# Octave libs are packaged from entry/libs/arm64-v8a/ next to this bridge.
+# RUNPATH=$ORIGIN makes the device loader resolve them from libs/arm64-v8a/.
+target_link_options(octave_bridge PRIVATE
+    "-L${OCT_PREBUILT}/lib"
+    "-loctinterp"
+    "-loctave"
+    "-Wl,-rpath,$ORIGIN")
 target_link_libraries(octave_bridge PUBLIC
-    ${OCT_PREBUILT}/lib/liboctinterp.so
-    ${OCT_PREBUILT}/lib/liboctave.so
     libace_napi.z.so
     libhilog_ndk.z.so
     dl
     m)
-set_target_properties(octave_bridge PROPERTIES
-    BUILD_RPATH "$ORIGIN"
-    INSTALL_RPATH "$ORIGIN")

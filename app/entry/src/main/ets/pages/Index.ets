@@ -136,8 +136,8 @@ struct Index {
     const marker = octDir + '/share/octave/11.3.0/m/version.m';
     let present = false;
     try {
-      fs.accessSync(marker);
-      present = true;
+      const st = fs.statSync(marker);
+      present = st.size > 0;
     } catch (e) {
       present = false;
     }
@@ -161,8 +161,8 @@ struct Index {
       // ignore cleanup failure
     }
     try {
-      fs.accessSync(marker);
-      return true;
+      const st2 = fs.statSync(marker);
+      return st2.size > 0;
     } catch (e) {
       this.statusDetail = 'marker missing after unzip: ' + marker;
       return false;
