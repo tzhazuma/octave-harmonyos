@@ -80,6 +80,13 @@ jobs:
           echo "FLANG_RT_LIB=$LIB"
           ls -la "$LIB"
 
+      - name: Restore LLVM Flang cache
+        id: llvm_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-21.1.8-linux-x64-v1
+
       - name: Fetch LLVM Flang 21.1.8 (host x86_64)
         run: |
           set -euo pipefail
@@ -96,6 +103,13 @@ jobs:
           ls -la "$RUNNER_TEMP/llvm/bin/flang"* | head -4
           "$RUNNER_TEMP/llvm/bin/flang" --version | head -2
           df -h / | tail -1
+
+      - name: Save LLVM Flang cache
+        if: always() && steps.llvm_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/llvm
+          key: llvm-21.1.8-linux-x64-v1
 
       - name: Build deps + GNU Octave 11.3.0 core (cross, OHOS musl)
         env:
@@ -154,6 +168,7 @@ jobs:
             _work/logs/octave-cfg.log
             _work/logs/octave-make.log
             _work/logs/octave-install.log
+            _work/src/octave-11.3.0/config.log
             _work/audit_so.log
             _work/audit_so.json
             _work/dist/octave-ohos-prefix.tar.xz

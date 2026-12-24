@@ -189,23 +189,39 @@ ls -la "$PREFIX/lib/libfftw3.a" "$PREFIX/lib/libfftw3f.a" || fail "fftw missing"
 step deps "reference LAPACK 3.12.0 (Flang cross, -fPIC)"
 if [ ! -f "$PREFIX/lib/liblapack_ohos.a" ]; then
   LAPACK_SRC="$SRC/lapack-3.12.0/SRC"
+  LAPACK_INST="$SRC/lapack-3.12.0/INSTALL"
   LAPACK_OBJ="$WORK/lapack-obj"
-  rm -rf "$LAPACK_OBJ"; mkdir -p "$LAPACK_OBJ"
+  LAPACK_MOD="$LAPACK_OBJ/mod"
+  rm -rf "$LAPACK_OBJ"; mkdir -p "$LAPACK_MOD"
   : > "$LOGS/lapack-make.log"; : > "$LAPACK_OBJ/failed.txt"
+  # Fortran 90 module providers first (la_constants, la_xisnan), then the rest
+  for m in la_constants.f90 la_xisnan.F90; do
+    "$ROOT/scripts/ohos-f77" -O2 -fPIC -J "$LAPACK_MOD" -I "$LAPACK_MOD" -c "$LAPACK_SRC/$m" -o "$LAPACK_OBJ/${m%.*}.o" >> "$LOGS/lapack-make.log" 2>&1 \
+      || echo "$m" >> "$LAPACK_OBJ/failed.txt"
+  done
   compile_lapack_one() {
-    local f="$1"
-    "$ROOT/scripts/ohos-f77" -O2 -fPIC -c "$LAPACK_SRC/$f" -o "$LAPACK_OBJ/${f%.f}.o" > "$LAPACK_OBJ/${f%.f}.log" 2>&1 \
+    local f="$1" b
+    b="$(basename "${f%.*}")"
+    "$ROOT/scripts/ohos-f77" -O2 -fPIC -J "$LAPACK_MOD" -I "$LAPACK_MOD" -c "$f" -o "$LAPACK_OBJ/$b.o" > "$LAPACK_OBJ/$b.log" 2>&1 \
       || echo "$f" >> "$LAPACK_OBJ/failed.txt"
   }
   export -f compile_lapack_one
-  export ROOT LAPACK_SRC LAPACK_OBJ
-  ls "$LAPACK_SRC"/*.f | xargs -P "$NJ" -I{} bash -c 'compile_lapack_one "$(basename "$1")"' _ {} || true
-  NFILES=$(ls "$LAPACK_SRC"/*.f | wc -l)
+  export ROOT LAPACK_OBJ LAPACK_MOD
+  # SRC/*.f + SRC/*.f90 + SRC/*.F90 (minus the two module files compiled above)
+  ( ls "$LAPACK_SRC"/*.f "$LAPACK_SRC"/*.f90 "$LAPACK_SRC"/*.F90 2>/dev/null \
+      | grep -v -E '/(la_constants\.f90|la_xisnan\.F90)$' ) \
+    | xargs -P "$NJ" -I{} bash -c 'compile_lapack_one "$1"' _ {} || true
+  # auxiliary routines that only ship in INSTALL/ (slamch/dlamch/sroundup_lwork)
+  for f in slamch.f dlamch.f sroundup_lwork.f; do
+    compile_lapack_one "$LAPACK_INST/$f"
+  done
+  NFILES=$(( $(ls "$LAPACK_SRC"/*.f "$LAPACK_SRC"/*.f90 "$LAPACK_SRC"/*.F90 2>/dev/null | wc -l) + 3 ))
   NOBJ=$(ls "$LAPACK_OBJ"/*.o 2>/dev/null | wc -l)
   echo "lapack: compiled $NOBJ / $NFILES objects"
   if [ -s "$LAPACK_OBJ/failed.txt" ]; then
     echo "FAILED LAPACK files:"; head -20 "$LAPACK_OBJ/failed.txt"
-    f1=$(head -1 "$LAPACK_OBJ/failed.txt"); echo "--- ${f1%.f}.log"; tail -30 "$LAPACK_OBJ/${f1%.f}.log"
+    f1=$(head -1 "$LAPACK_OBJ/failed.txt"); b1="$(basename "${f1%.*}")"
+    echo "--- $b1.log"; tail -30 "$LAPACK_OBJ/$b1.log"
     fail "lapack compilation failed ($(wc -l < "$LAPACK_OBJ/failed.txt") files)"
   fi
   [ "$NOBJ" -ge "$NFILES" ] || fail "lapack objects incomplete ($NOBJ/$NFILES)"
