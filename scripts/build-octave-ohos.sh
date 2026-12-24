@@ -148,8 +148,8 @@ if [ ! -f "$PREFIX/lib/libpcre2-8.a" ]; then
 fi
 ls -la "$PREFIX/lib/libpcre2-8.a" || fail "pcre2 missing"
 
-step deps "fftw"
-if [ ! -f "$PREFIX/lib/libfftw3.a" ] || [ ! -f "$PREFIX/lib/libfftw3f.a" ]; then
+step deps "fftw (double + single)"
+if [ ! -f "$PREFIX/lib/libfftw3.a" ]; then
   (
     cd "$SRC/fftw-3.3.10" || exit 1
     CC="$OHOS_CC" AR="$AR" RANLIB="$RANLIB" \
@@ -158,7 +158,23 @@ if [ ! -f "$PREFIX/lib/libfftw3.a" ] || [ ! -f "$PREFIX/lib/libfftw3f.a" ]; then
         CFLAGS="-O2 -fPIC" > "$LOGS/fftw-cfg.log" 2>&1 || exit 1
     make -j"$NJ" > "$LOGS/fftw-make.log" 2>&1 || exit 1
     make install >> "$LOGS/fftw-make.log" 2>&1 || exit 1
-  ) || { tail -20 "$LOGS/fftw-cfg.log" 2>/dev/null; tail -20 "$LOGS/fftw-make.log" 2>/dev/null; fail "fftw build"; }
+  ) || { tail -20 "$LOGS/fftw-cfg.log" 2>/dev/null; tail -20 "$LOGS/fftw-make.log" 2>/dev/null; fail "fftw(double) build"; }
+fi
+if [ ! -f "$PREFIX/lib/libfftw3f.a" ]; then
+  # Octave requires both double (libfftw3) and single precision (libfftw3f)
+  rm -rf "$SRC/fftw-float"
+  mkdir -p "$SRC/fftw-float"
+  tar -xf "$DL/fftw-3.3.10.tar.gz" -C "$SRC/fftw-float" --strip-components=1 || fail "untar fftw-float"
+  cp -f "$SRC/octave-${OCTVER}/build-aux/config.sub" "$SRC/octave-${OCTVER}/build-aux/config.guess" "$SRC/fftw-float/" || true
+  (
+    cd "$SRC/fftw-float" || exit 1
+    CC="$OHOS_CC" AR="$AR" RANLIB="$RANLIB" \
+      ./configure --host=aarch64-unknown-linux-ohos --prefix="$PREFIX" \
+        --enable-float --enable-static --disable-shared --disable-fortran --enable-threads \
+        CFLAGS="-O2 -fPIC" > "$LOGS/fftwf-cfg.log" 2>&1 || exit 1
+    make -j"$NJ" > "$LOGS/fftwf-make.log" 2>&1 || exit 1
+    make install >> "$LOGS/fftwf-make.log" 2>&1 || exit 1
+  ) || { tail -20 "$LOGS/fftwf-cfg.log" 2>/dev/null; tail -20 "$LOGS/fftwf-make.log" 2>/dev/null; fail "fftw(float) build"; }
 fi
 ls -la "$PREFIX/lib/libfftw3.a" "$PREFIX/lib/libfftw3f.a" || fail "fftw missing"
 
