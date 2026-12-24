@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "GNU Octave 11.3.0 core interpreter for OpenHarmony" },
+    { "name": "EntryAbility_desc", "value": "GNU Octave console workbench with Canvas plotting" },
+    { "name": "EntryAbility_label", "value": "Octave" }
+  ]
+}

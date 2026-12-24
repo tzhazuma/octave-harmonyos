@@ -1,0 +1,14 @@
+_work/
+.ohos-toolchain/
+app/local.properties
+app/.hvigor/
+app/entry/build/
+app/entry/.cxx/
+app/entry/libs/
+app/entry/src/main/cpp/prebuilt/
+app/entry/src/main/resources/rawfile/octave_runtime.zip
+oh_modules/
+app/oh_modules/
+app/entry/oh_modules/
+*.hprof
+.DS_Store

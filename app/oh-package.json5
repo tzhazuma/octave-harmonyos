@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "octave-harmonyos",
+  "version": "11.3.0",
+  "description": "GNU Octave 11.3.0 core interpreter (liboctave + libinterp) cross-compiled for OpenHarmony arm64 with a NAPI bridge and ArkUI shell",
+  "main": "",
+  "author": "tzhazuma",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {}
+}

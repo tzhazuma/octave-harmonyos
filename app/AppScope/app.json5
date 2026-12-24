@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "org.gnu.octave.harmonyos",
+    "vendor": "tzhazuma",
+    "versionCode": 110300,
+    "versionName": "11.3.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}
