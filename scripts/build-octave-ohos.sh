@@ -104,6 +104,16 @@ for f in "octave-${OCTVER}.tar.gz" fftw-3.3.10.tar.gz zlib-1.3.1.tar.gz pcre2-10
 done
 ls -d "$SRC"/* | head -20
 
+# FFTW 3.3.10 and older autotools config.sub files do not know the -ohos OS;
+# reuse Octave 11.3.0's newer config.sub / config.guess so that
+# --host=aarch64-unknown-linux-ohos is accepted by the dep builds.
+for d in fftw-3.3.10 pcre2-10.44; do
+  if [ -f "$SRC/$d/config.sub" ]; then
+    cp -f "$SRC/octave-${OCTVER}/build-aux/config.sub" "$SRC/octave-${OCTVER}/build-aux/config.guess" "$SRC/$d/" || true
+    echo "[config.sub] refreshed in $d"
+  fi
+done
+
 # ---------------------------------------------------------------------------
 step deps "zlib"
 if [ ! -f "$PREFIX/lib/libz.a" ]; then
