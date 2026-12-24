@@ -365,7 +365,7 @@ for c in "$OHOS_LLVM/../lib/aarch64-linux-ohos/c++/libc++_shared.so" \
 done
 echo "LIBCXX_SHARED=${LIBCXX_SHARED:-NOT_FOUND}"
 set +e
-python3 "$ROOT/scripts/audit_so.py" --nm "$NM" --readelf "$READELF" \
+python3 "$ROOT/scripts/audit_so.py" --nm "$NM" \
   --lib "$I/lib/octave/$OCTVER/liboctave.so" \
   --lib "$I/lib/octave/$OCTVER/liboctinterp.so" \
   --system-lib "$OHOS_SYSROOT/usr/lib/aarch64-linux-ohos/libc.so" \
