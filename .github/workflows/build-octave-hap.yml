@@ -61,9 +61,10 @@ jobs:
           gh release download "$PREFIX_TAG" -R "$GITHUB_REPOSITORY" \
             -p 'octave-ohos-prefix.tar.xz' -p 'SHA256SUMS.txt' -D "$RUNNER_TEMP/prefix" --clobber
           ( cd "$RUNNER_TEMP/prefix" && sha256sum -c SHA256SUMS.txt )
+          ls -la "$RUNNER_TEMP/prefix"
           tar -xJf "$RUNNER_TEMP/prefix/octave-ohos-prefix.tar.xz" -C "$RUNNER_TEMP/prefix"
-          ls "$RUNNER_TEMP/prefix/octave-ohos/opt/octave"
-          cat "$RUNNER_TEMP/prefix/octave-ohos/BUILD-INFO.txt" | head -25
+          ls "$RUNNER_TEMP/prefix/octave-ohos" "$RUNNER_TEMP/prefix/octave-ohos/opt/octave"
+          head -25 "$RUNNER_TEMP/prefix/octave-ohos/BUILD-INFO.txt" || true
 
       - name: Stage prebuilt libs, headers and runtime zip
         env:
@@ -77,7 +78,7 @@ jobs:
           NATIVE="$SDK_DIR/12/native"
           BIN="$NATIVE/llvm/bin"
           echo "== installed octave lib dir =="
-          ls -la "$LIBDIR" | head -25
+          ls -la "$LIBDIR" | sed -n '1,25p'
           mkdir -p app/entry/libs/arm64-v8a app/entry/src/main/cpp/prebuilt/octave/lib \
                    app/entry/src/main/cpp/prebuilt/octave/include app/entry/src/main/resources/rawfile
           # headers: flat installed dir containing octave.h
@@ -102,14 +103,32 @@ jobs:
           cp -f "$CXXS" app/entry/libs/arm64-v8a/libc++_shared.so
           # runtime data zip (share/octave/<ver> m-files + lib/octave/<ver>/oct DLD modules if any)
           : > "$RUNNER_TEMP/ziplist.txt"
-          [ -d "$OCT/share/octave/$OCTVER" ] && echo "share/octave/$OCTVER" >> "$RUNNER_TEMP/ziplist.txt"
-          [ -d "$LIBDIR/oct" ] && echo "lib/octave/$OCTVER/oct" >> "$RUNNER_TEMP/ziplist.txt"
+          if [ -d "$OCT/share/octave/$OCTVER" ]; then echo "share/octave/$OCTVER" >> "$RUNNER_TEMP/ziplist.txt"; fi
+          if [ -d "$LIBDIR/oct" ]; then echo "lib/octave/$OCTVER/oct" >> "$RUNNER_TEMP/ziplist.txt"; fi
           cat "$RUNNER_TEMP/ziplist.txt"
           rm -f app/entry/src/main/resources/rawfile/octave_runtime.zip
           ( cd "$OCT" && zip -qr "$GITHUB_WORKSPACE/app/entry/src/main/resources/rawfile/octave_runtime.zip" -@ < "$RUNNER_TEMP/ziplist.txt" )
           ls -la app/entry/src/main/resources/rawfile/octave_runtime.zip
           echo "== staged HAP libs =="
           ls -la app/entry/libs/arm64-v8a
+
+      - name: Bridge compile/link smoke test (same libs hvigor's CMake will link)
+        env:
+          SDK_DIR: ${{ env.TC_ROOT }}/ohos-sdk
+        run: |
+          set -uo pipefail
+          BIN="$SDK_DIR/12/native/llvm/bin"
+          PRE="app/entry/src/main/cpp/prebuilt/octave"
+          "$BIN/aarch64-unknown-linux-ohos-clang++" -std=gnu++17 -O2 -fPIC -shared \
+            -I "$PRE/include" app/entry/src/main/cpp/napi_init.cpp \
+            -L "$PRE/lib" -loctinterp -loctave -Wl,-rpath,'$ORIGIN' \
+            -l:libace_napi.z.so -ldl -lm \
+            -o "$RUNNER_TEMP/liboctave_bridge_probe.so" > "$RUNNER_TEMP/bridge_probe.log" 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "---- bridge probe compile errors ----"; sed -n '1,80p' "$RUNNER_TEMP/bridge_probe.log"; exit 1; fi
+          echo "bridge probe link OK $(ls -la "$RUNNER_TEMP/liboctave_bridge_probe.so" | awk '{print $5}') bytes"
+          "$BIN/llvm-readelf" -d "$RUNNER_TEMP/liboctave_bridge_probe.so" | grep -E "NEEDED|RUNPATH|RPATH" || true
+          "$BIN/llvm-nm" -D -u "$RUNNER_TEMP/liboctave_bridge_probe.so" | grep -v " w " | sed -n '1,20p' || true
 
       - name: Build .hap with hvigor (ArkTS + CMake/NAPI linking Octave libs)
         env:
@@ -125,14 +144,14 @@ jobs:
           if ! ( cd app && bash "$CLT_DIR/bin/hvigorw" assembleHap --mode module -p product=default --no-daemon \
                    > "$RUNNER_TEMP/hvigor.log" 2>&1 ); then
             echo "---- hvigor.log tail ----"
-            tail -80 "$RUNNER_TEMP/hvigor.log"
+            tail -90 "$RUNNER_TEMP/hvigor.log"
             exit 1
           fi
-          tail -12 "$RUNNER_TEMP/hvigor.log"
+          tail -12 "$RUNNER_TEMP/hvigor.log" || true
           UNSIGNED="app/entry/build/default/outputs/default/entry-default-unsigned.hap"
           test -f "$UNSIGNED"
           ls -la "$UNSIGNED"
-          unzip -l "$UNSIGNED" | grep -E "libs/arm64-v8a|modules.abc|rawfile" | head -20
+          unzip -l "$UNSIGNED" | grep -E "libs/arm64-v8a|modules.abc|rawfile" | sed -n '1,20p' || true
 
       - name: Sign, verify, audit NEEDED closure and publish
         env:
@@ -144,7 +163,7 @@ jobs:
           NATIVE="$SDK_DIR/12/native"
           BIN="$NATIVE/llvm/bin"
           UNSIGNED="app/entry/build/default/outputs/default/entry-default-unsigned.hap"
-          mkdir -p dist
+          rm -rf dist; mkdir -p dist
           HAP="dist/octave-11.3.0-openharmony-arm64.hap"
           python3 scripts/ohos_sign.py \
             --unsigned "$UNSIGNED" --out "$HAP" \
@@ -157,13 +176,14 @@ jobs:
           rm -rf dist/extract && mkdir -p dist/extract
           unzip -q -o "$HAP" -d dist/extract
           echo "== HAP entries =="
-          unzip -l "$HAP" | grep -E "modules.abc|libs/arm64-v8a|rawfile|module.json" | head -25
+          unzip -l "$HAP" | grep -E "modules.abc|libs/arm64-v8a|rawfile|module.json" | sed -n '1,25p' || true
           test -f dist/extract/ets/modules.abc
           test -f dist/extract/module.json
           echo "== NEEDED closure + Octave symbols =="
           python3 scripts/check_needed.py --readelf "$BIN/llvm-readelf" --nm "$BIN/llvm-nm" \
             --libs-dir dist/extract/libs/arm64-v8a \
             --require-symbol eval_string --require-symbol dgesv_ --require-symbol interpreter \
+            --require-symbol octave_value \
             --json dist/needed.json | tee dist/needed.log
           echo "== ELF headers =="
           for so in dist/extract/libs/arm64-v8a/*.so*; do
@@ -173,19 +193,19 @@ jobs:
           ( cd dist && sha256sum octave-11.3.0-openharmony-arm64.hap > SHA256SUMS.txt && cat SHA256SUMS.txt )
           if [ "$PUBLISH" = "true" ]; then
             TAG="v11.3.0-ohos"
-            cat > "$RUNNER_TEMP/hap-notes.md" <<'EOF'
-          GNU Octave 11.3.0 core interpreter for OpenHarmony 5.0 (API 12) arm64 — signed HAP.
-
-          - Real cross-compiled liboctave + libinterp (no Qt GUI) for aarch64-unknown-linux-ohos (musl),
-            built with OpenHarmony NDK clang 15 + LLVM/Flang 21.1.8 + OpenBLAS 0.3.34/LAPACK.
-          - ArkUI console workbench (NAPI bridge liboctave_bridge.so) that evaluates Octave code
-            via the builtin evalc and draws numeric results on an ArkUI Canvas.
-          - Signed offline with the public OpenHarmony debug materials (verify-app passed in CI).
-          - Not tested on a physical device/emulator; ELF/NEEDED/symbol closure verified in CI.
-          EOF
+            printf '%s\n' \
+              "GNU Octave 11.3.0 core interpreter for OpenHarmony 5.0 (API 12) arm64 - signed HAP." \
+              "" \
+              "- Real cross-compiled liboctave + libinterp (no Qt GUI) for aarch64-unknown-linux-ohos (musl)," \
+              "  built with OpenHarmony NDK clang 15 + LLVM/Flang 21.1.8 + OpenBLAS 0.3.34 + reference LAPACK 3.12.0." \
+              "- ArkUI console workbench (NAPI bridge liboctave_bridge.so) that evaluates Octave code via the" \
+              "  builtin evalc and draws numeric results on an ArkUI Canvas." \
+              "- Signed offline with the public OpenHarmony debug materials (verify-app passed in CI)." \
+              "- Not tested on a physical device/emulator; ELF/NEEDED/symbol closure verified in CI." \
+              > "$RUNNER_TEMP/hap-notes.md"
             if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
-                --title "GNU Octave 11.3.0 for OpenHarmony (arm64) — signed HAP" \
+                --title "GNU Octave 11.3.0 for OpenHarmony (arm64) - signed HAP" \
                 --notes-file "$RUNNER_TEMP/hap-notes.md"
             fi
             gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber \
