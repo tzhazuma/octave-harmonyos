@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Fortran compiler driver for GNU Octave's autoconf/libtool build.
 # Wraps scripts/ohos-fc (proven Flang 21 + OHOS musl linker driver).
-# Info/query flags go straight to the host Flang; everything else goes to ohos-fc.
+# - info/query flags go straight to the host Flang;
+# - C++/gfortran driver flags that Octave's configure injects (e.g. -fexceptions,
+#   -fvisibility=hidden) are stripped because LLVM Flang rejects them;
+# - everything else goes to ohos-fc.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FLANG_BIN="${OHOS_FLANG:-flang}"
@@ -12,4 +15,14 @@ if [ $# -ge 1 ]; then
       ;;
   esac
 fi
-exec "$HERE/ohos-fc" "$@"
+args=()
+for a in "$@"; do
+  case "$a" in
+    -fexceptions|-fno-exceptions|-fvisibility=hidden|-fvisibility=default|-fvisibility=internal|-fvisibility-inlines-hidden|-fno-rtti|-fno-weak)
+      ;;
+    *)
+      args+=("$a")
+      ;;
+  esac
+done
+exec "$HERE/ohos-fc" ${args[@]+"${args[@]}"}
